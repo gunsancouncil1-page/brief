@@ -120,6 +120,8 @@ class LinkedArticleRequest(BaseModel):
     # 'YYYY-MM-DDTHH:MM'(화면의 날짜·시각 입력). 비우면 지금 시각.
     published_at: str = ""
     publisher: str = Field(default="", max_length=60)
+    # 옮겨 적은 본문. 중복 판정과 AI 브리핑에만 쓰이고 공개 화면에는 나가지 않는다.
+    content: str = Field(default="", max_length=20000)
 
 
 class SectionReviewRequest(BaseModel):
@@ -541,6 +543,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 title=payload.title,
                 published_at=published_at,
                 publisher=payload.publisher,
+                content=payload.content,
             )
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error

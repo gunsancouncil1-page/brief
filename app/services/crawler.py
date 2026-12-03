@@ -582,14 +582,18 @@ def typed_article(
     publisher: str,
     job_id: str,
     report_date: str,
+    content: str = "",
 ) -> dict[str, Any]:
-    """관리자가 제목·시각을 직접 적어 넣은 기사 한 건.
+    """관리자가 제목·시각(과 본문)을 직접 적어 넣은 기사 한 건.
 
     이 PC에서 원문을 열 수 없는 지면(접속이 막힌 금강방송 등)을 위한 통로다.
-    원문을 읽지 않으므로 본문 자리에는 제목을 둔다.
+    원문을 읽지 않으므로 본문을 적지 않았으면 본문 자리에 제목을 둔다.
+    본문은 중복 판정과 AI 브리핑에만 쓰이고 공개 화면에는 나가지 않는다.
     """
+    content = re.sub(r"\n{3,}", "\n\n", (content or "").replace("\r\n", "\n")).strip()
     public_url = public_article_url(url)
     article_id = hashlib.sha256(f"{job_id}|{public_url}".encode("utf-8")).hexdigest()[:32]
+    signature = normalize_text(f"{title} {content[:1200]}")
     return {
         "id": article_id,
         "job_id": job_id,
@@ -599,9 +603,9 @@ def typed_article(
         "source_url": public_url,
         "published_at": published_at.isoformat(),
         "scraped_at": datetime.now(UTC).isoformat(),
-        "summary": title,
-        "content": title,
-        "content_hash": hashlib.sha256(normalize_text(title).encode("utf-8")).hexdigest(),
+        "summary": content[:280] or title,
+        "content": content or title,
+        "content_hash": hashlib.sha256(signature.encode("utf-8")).hexdigest(),
         "matched_keywords": [],
         "preferred": 0,
         "manual": 1,

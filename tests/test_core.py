@@ -1072,6 +1072,22 @@ def test_admin_can_type_in_an_article_this_pc_cannot_open(tmp_path: Path, monkey
         public = client.get("/api/reports/2026-08-25/broadcast/articles").json()["articles"]
         assert [(item["title"], item["source_url"]) for item in public] == [(article["title"], url)]
 
+        # 본문을 옮겨 적으면 검토·브리핑용으로 저장되지만 공개 응답에는 나가지 않는다.
+        body = "나운근린공원 배드민턴장이\r\n\r\n\r\n\r\n특정 동호회 전용처럼 쓰인다는 지적이 나왔습니다."
+        with_body = client.post(
+            endpoint,
+            json={"url": url + "&n=2", "title": "배드민턴장 사유화 논란", "content": body},
+        )
+        assert with_body.status_code == 201
+        saved = with_body.json()["article"]
+        assert saved["content"] == (
+            "나운근린공원 배드민턴장이\n\n특정 동호회 전용처럼 쓰인다는 지적이 나왔습니다."
+        )
+        assert saved["summary"].startswith("나운근린공원 배드민턴장이")
+        assert saved["content_hash"] != article["content_hash"]
+        public = client.get("/api/reports/2026-08-25/broadcast/articles").json()["articles"]
+        assert all("content" not in item and "summary" not in item for item in public)
+
         bad_time = client.post(endpoint, json={"url": url, "title": "제목", "published_at": "어제"})
         assert bad_time.status_code == 400
 

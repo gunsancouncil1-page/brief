@@ -516,6 +516,7 @@ function showTypedFields(open) {
     el("typedTitle").value = "";
     el("typedTime").value = "";
     el("typedPublisher").value = "";
+    el("typedContent").value = "";
   }
 }
 
@@ -543,6 +544,7 @@ async function addLinkedArticle() {
       body.title = title;
       body.published_at = el("typedTime").value;
       body.publisher = el("typedPublisher").value.trim();
+      body.content = el("typedContent").value.trim();
     }
     const result = await api(`/api/admin/jobs/${state.review.id}/articles`, {
       method: "POST",

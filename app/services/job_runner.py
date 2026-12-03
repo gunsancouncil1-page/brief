@@ -340,6 +340,7 @@ class JobRunner:
         title: str = "",
         published_at: datetime | None = None,
         publisher: str = "",
+        content: str = "",
     ) -> dict[str, Any]:
         """관리자가 붙여 넣은 기사 주소를 그 날짜의 스크랩에 더한다.
 
@@ -369,6 +370,7 @@ class JobRunner:
                 publisher=" ".join(publisher.split()) or publisher_for(url) or host,
                 job_id=job_id,
                 report_date=job["report_date"],
+                content=content,
             )
         else:
             article = await self._fetch_linked(job, url)
