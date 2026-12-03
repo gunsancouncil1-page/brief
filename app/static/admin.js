@@ -508,6 +508,17 @@ function setLinkMessage(text, isError = false) {
   box.className = isError ? "hint error" : "hint";
 }
 
+// 이 PC에서 원문을 열 수 없는 지면은 제목·시각을 옮겨 적어 넣는다.
+function showTypedFields(open) {
+  el("typedFields").hidden = !open;
+  el("toggleTyped").textContent = open ? "원문에서 읽어 오기로 돌아가기" : "제목을 직접 적어 넣기";
+  if (!open) {
+    el("typedTitle").value = "";
+    el("typedTime").value = "";
+    el("typedPublisher").value = "";
+  }
+}
+
 async function addLinkedArticle() {
   if (!state.review) return;
   const input = el("linkInput");
@@ -516,13 +527,26 @@ async function addLinkedArticle() {
     setLinkMessage("기사 주소를 넣어 주세요.", true);
     return;
   }
+  const typed = !el("typedFields").hidden;
+  const title = typed ? el("typedTitle").value.trim() : "";
+  if (typed && !title) {
+    setLinkMessage("기사 제목을 적어 주세요.", true);
+    el("typedTitle").focus();
+    return;
+  }
   const button = el("addLink");
   button.disabled = true;
-  setLinkMessage("기사를 읽어 오는 중입니다…");
+  setLinkMessage(typed ? "기사를 추가하는 중입니다…" : "기사를 읽어 오는 중입니다…");
   try {
+    const body = { url };
+    if (typed) {
+      body.title = title;
+      body.published_at = el("typedTime").value;
+      body.publisher = el("typedPublisher").value.trim();
+    }
     const result = await api(`/api/admin/jobs/${state.review.id}/articles`, {
       method: "POST",
-      body: JSON.stringify({ url }),
+      body: JSON.stringify(body),
     });
     const article = result.article;
     const existing = state.reviewArticles.findIndex(function (item) { return item.id === article.id; });
@@ -531,6 +555,7 @@ async function addLinkedArticle() {
     // 직접 넣은 기사는 공개가 기본이다.
     state.excluded.delete(article.id);
     input.value = "";
+    showTypedFields(false);
     renderReview();
     setLinkMessage(
       (result.already_present ? "이미 있던 기사를 새로 읽었습니다" : "기사를 추가했습니다") +
@@ -539,12 +564,23 @@ async function addLinkedArticle() {
     );
   } catch (error) {
     setLinkMessage(error.message, true);
+    // 원문을 열지 못했으면 옮겨 적을 칸을 바로 펼친다.
+    if (!typed && error.message.startsWith("이 PC에서 기사 주소를 열 수 없습니다")) {
+      showTypedFields(true);
+      el("typedTitle").focus();
+    }
   } finally {
     button.disabled = false;
   }
 }
 
 el("addLink").addEventListener("click", addLinkedArticle);
+el("toggleTyped").addEventListener("click", () => showTypedFields(el("typedFields").hidden));
+el("typedTitle").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  addLinkedArticle();
+});
 el("linkInput").addEventListener("keydown", (event) => {
   if (event.key !== "Enter") return;
   event.preventDefault();

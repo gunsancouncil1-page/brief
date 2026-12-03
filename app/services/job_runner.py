@@ -3,15 +3,17 @@ from __future__ import annotations
 import asyncio
 import shutil
 import sqlite3
+import ssl
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
 from app.config import Settings
 from app.database import Database
-from app.sections import SECTION_LISTINGS, SECTIONS, Section, review_required
+from app.sections import SECTION_LISTINGS, SECTIONS, Section, publisher_for, review_required
 from app.services.briefing import BriefingService
 from app.services.crawler import (
     DuplicateDetector,
@@ -19,7 +21,12 @@ from app.services.crawler import (
     SearchSpec,
     SiteListingCollector,
     fetch_linked_article,
+    typed_article,
 )
+
+
+# 원문을 열지 못했을 때 화면이 직접 입력 칸을 펼치는 신호. 메시지 앞머리로 알린다.
+TYPE_IN_HINT = "이 PC에서 기사 주소를 열 수 없습니다"
 from app.services.publisher import PublishError, publish
 
 
@@ -325,11 +332,22 @@ class JobRunner:
                 result["publish"] = approval["publish"]
         return result
 
-    async def add_linked_article(self, job_id: str, url: str) -> dict[str, Any]:
+    async def add_linked_article(
+        self,
+        job_id: str,
+        url: str,
+        *,
+        title: str = "",
+        published_at: datetime | None = None,
+        publisher: str = "",
+    ) -> dict[str, Any]:
         """관리자가 붙여 넣은 기사 주소를 그 날짜의 스크랩에 더한다.
 
         검색이 놓친 기사를 관리자가 직접 채워 넣는 통로다. 키워드 조건과 매체
         제한은 적용하지 않고, 중복으로 묶여 사라지지도 않는다.
+
+        제목을 함께 적어 보내면 원문을 열지 않고 그대로 넣는다. 이 PC의 접속이
+        막힌 지면(금강방송 등)은 다른 PC에서 보고 제목만 옮겨 적으면 된다.
         """
         job = self.database.get_job(job_id)
         if job is None:
@@ -341,21 +359,19 @@ class JobRunner:
         if not url.lower().startswith(("http://", "https://")):
             raise ValueError("http로 시작하는 기사 주소를 넣어 주세요.")
 
-        headers = {"User-Agent": self.settings.user_agent}
-        timeout = httpx.Timeout(self.settings.request_timeout_seconds)
-        async with httpx.AsyncClient(
-            headers=headers, timeout=timeout, follow_redirects=True
-        ) as client:
-            try:
-                article = await fetch_linked_article(
-                    client,
-                    url,
-                    job_id=job_id,
-                    report_date=job["report_date"],
-                    timezone=self.settings.timezone,
-                )
-            except httpx.HTTPError as error:
-                raise ValueError(f"기사 주소를 여는 데 실패했습니다: {error}") from error
+        title = " ".join((title or "").split())
+        if title:
+            host = urlparse(url).hostname or ""
+            article = typed_article(
+                url,
+                title=title,
+                published_at=published_at or datetime.now(self.settings.timezone),
+                publisher=" ".join(publisher.split()) or publisher_for(url) or host,
+                job_id=job_id,
+                report_date=job["report_date"],
+            )
+        else:
+            article = await self._fetch_linked(job, url)
 
         existing = {item["source_url"]: item for item in self.database.articles(job_id)}
         already = existing.get(article["source_url"]) is not None
@@ -386,6 +402,26 @@ class JobRunner:
             "approved": bool(job["approved_at"]),
         }
 
+    async def _fetch_linked(self, job: dict[str, Any], url: str) -> dict[str, Any]:
+        """원문을 열어 제목·매체·시각을 읽어 온다."""
+        headers = {"User-Agent": self.settings.user_agent}
+        timeout = httpx.Timeout(self.settings.request_timeout_seconds)
+        async with httpx.AsyncClient(
+            headers=headers, timeout=timeout, follow_redirects=True
+        ) as client:
+            try:
+                return await fetch_linked_article(
+                    client,
+                    url,
+                    job_id=job["id"],
+                    report_date=job["report_date"],
+                    timezone=self.settings.timezone,
+                )
+            except (httpx.HTTPError, ssl.SSLError) as error:
+                raise ValueError(
+                    f"{TYPE_IN_HINT}({error or type(error).__name__}). "
+                    "아래에 제목과 보도 시각을 적어 넣으면 원문을 열지 않고 추가합니다."
+                ) from error
 
     async def approve(
         self,

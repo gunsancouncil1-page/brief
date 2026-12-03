@@ -1021,6 +1021,61 @@ def test_admin_can_add_an_article_by_pasting_its_link(tmp_path: Path, monkeypatc
         assert bad.status_code == 400 and "http" in bad.json()["detail"]
 
 
+def test_admin_can_type_in_an_article_this_pc_cannot_open(tmp_path: Path, monkeypatch):
+    """접속이 막힌 지면(금강방송)은 제목·시각을 옮겨 적어 넣는다. 원문은 열지 않는다."""
+    opened: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        opened.append(str(request.url))
+        raise httpx.ConnectError("All connection attempts failed", request=request)
+
+    original = httpx.AsyncClient
+
+    def factory(**kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return original(**kwargs)
+
+    monkeypatch.setattr("app.services.job_runner.httpx.AsyncClient", factory)
+    url = "https://www.kcn.tv/?r=home&c=1/2&orderby=ASC&uid=4927482"
+    with TestClient(create_app(make_settings(tmp_path))) as client:
+        client.post("/api/admin/login", json={"key": "test-key"})
+        job = client.post(
+            "/api/admin/jobs",
+            json={"report_date": "2026-08-25", "section": "broadcast"},
+        ).json()["job"]
+        client.post(f"/api/admin/jobs/{job['id']}/run")
+        endpoint = f"/api/admin/jobs/{job['id']}/articles"
+
+        # 원문을 열지 못하면 직접 적어 넣으라고 알린다.
+        blocked = client.post(endpoint, json={"url": url})
+        assert blocked.status_code == 400
+        assert blocked.json()["detail"].startswith("이 PC에서 기사 주소를 열 수 없습니다")
+        assert opened == [url]
+
+        typed = client.post(
+            endpoint,
+            json={
+                "url": url,
+                "title": "  군산 나운근린공원 배드민턴장,   공공체육시설 맞나? ",
+                "published_at": "2026-08-24T18:40",
+            },
+        )
+        assert typed.status_code == 201
+        article = typed.json()["article"]
+        assert article["title"] == "군산 나운근린공원 배드민턴장, 공공체육시설 맞나?"
+        assert article["publisher"] == "금강방송"
+        assert article["published_at"] == "2026-08-24T18:40:00+09:00"
+        assert article["source_url"] == url and article["manual"] is True
+        assert opened == [url]  # 제목을 적어 넣은 요청은 원문을 열지 않았다
+
+        # 공개 화면에도 제목·매체·직접링크로 오른다.
+        public = client.get("/api/reports/2026-08-25/broadcast/articles").json()["articles"]
+        assert [(item["title"], item["source_url"]) for item in public] == [(article["title"], url)]
+
+        bad_time = client.post(endpoint, json={"url": url, "title": "제목", "published_at": "어제"})
+        assert bad_time.status_code == 400
+
+
 def test_manually_added_article_survives_duplicate_grouping(tmp_path: Path):
     """관리자가 직접 넣은 기사는 같은 내용이 있어도 묶여 사라지지 않는다."""
     settings = make_settings(tmp_path)

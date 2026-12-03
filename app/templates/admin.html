@@ -140,6 +140,12 @@
               <button class="btn" type="button" id="addLink">추가</button>
             </div>
             <p class="hint" id="linkMessage">검색에서 빠진 기사는 주소를 붙여 넣어 직접 넣을 수 있습니다. 제목과 매체, 보도 시각은 원문에서 읽어 옵니다.</p>
+            <div class="typed-fields" id="typedFields" hidden>
+              <input class="field typed-title" type="text" id="typedTitle" maxlength="300" placeholder="기사 제목 (다른 PC에서 보고 옮겨 적기)" />
+              <input class="field" type="datetime-local" id="typedTime" title="보도 시각 (비우면 지금 시각)" />
+              <input class="field typed-publisher" type="text" id="typedPublisher" maxlength="60" placeholder="매체 (비우면 주소로 판단)" />
+            </div>
+            <button class="link-button" type="button" id="toggleTyped">제목을 직접 적어 넣기</button>
           </div>
 
           <div id="reviewList"></div>

@@ -574,6 +574,42 @@ async def fetch_linked_article(
     }
 
 
+def typed_article(
+    url: str,
+    *,
+    title: str,
+    published_at: datetime,
+    publisher: str,
+    job_id: str,
+    report_date: str,
+) -> dict[str, Any]:
+    """관리자가 제목·시각을 직접 적어 넣은 기사 한 건.
+
+    이 PC에서 원문을 열 수 없는 지면(접속이 막힌 금강방송 등)을 위한 통로다.
+    원문을 읽지 않으므로 본문 자리에는 제목을 둔다.
+    """
+    public_url = public_article_url(url)
+    article_id = hashlib.sha256(f"{job_id}|{public_url}".encode("utf-8")).hexdigest()[:32]
+    return {
+        "id": article_id,
+        "job_id": job_id,
+        "report_date": report_date,
+        "title": title,
+        "publisher": publisher,
+        "source_url": public_url,
+        "published_at": published_at.isoformat(),
+        "scraped_at": datetime.now(UTC).isoformat(),
+        "summary": title,
+        "content": title,
+        "content_hash": hashlib.sha256(normalize_text(title).encode("utf-8")).hexdigest(),
+        "matched_keywords": [],
+        "preferred": 0,
+        "manual": 1,
+        "duplicate_of": None,
+        "images": [],
+    }
+
+
 class GoogleNewsRssCollector:
     """RSS로 후보를 찾고, 원문 페이지에서 본문을 추출한다.
 

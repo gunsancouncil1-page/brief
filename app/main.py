@@ -115,6 +115,11 @@ class ApprovalRequest(BaseModel):
 class LinkedArticleRequest(BaseModel):
     # 관리자가 검토 화면에서 붙여 넣는 기사 주소.
     url: str
+    # 이 PC에서 원문을 열 수 없을 때 관리자가 옮겨 적는 값. 제목이 있으면 원문을 열지 않는다.
+    title: str = Field(default="", max_length=300)
+    # 'YYYY-MM-DDTHH:MM'(화면의 날짜·시각 입력). 비우면 지금 시각.
+    published_at: str = ""
+    publisher: str = Field(default="", max_length=60)
 
 
 class SectionReviewRequest(BaseModel):
@@ -521,8 +526,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ):
         """검토 화면에서 붙여 넣은 기사 주소를 스크랩에 더한다."""
         _job_or_404(job_id)
+        published_at = None
+        if payload.published_at.strip():
+            try:
+                published_at = datetime.fromisoformat(payload.published_at.strip())
+            except ValueError as error:
+                raise HTTPException(status_code=400, detail="보도 시각 형식이 올바르지 않습니다.") from error
+            if published_at.tzinfo is None:
+                published_at = published_at.replace(tzinfo=settings.timezone)
         try:
-            return await runner.add_linked_article(job_id, payload.url)
+            return await runner.add_linked_article(
+                job_id,
+                payload.url,
+                title=payload.title,
+                published_at=published_at,
+                publisher=payload.publisher,
+            )
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
         except RuntimeError as error:
